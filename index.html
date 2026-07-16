@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WAVEFRONT — Heuristic Pathfinding Search Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-0:#070B14;
+    --bg-1:#0B1220;
+    --bg-2:#111B2E;
+    --line:#1E2A44;
+    --frontier:#35D0C4;
+    --frontier-dim:#1B6E68;
+    --path:#FFB454;
+    --path-dim:#7A5424;
+    --wall:#232B45;
+    --wall-edge:#31406A;
+    --text-hi:#E7ECF3;
+    --text-lo:#8892A6;
+    --danger:#FF6B6B;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg-0);color:var(--text-hi);
+    font-family:'JetBrains Mono',monospace;overflow-x:hidden;}
+  body{
+    background:
+      radial-gradient(ellipse 900px 500px at 15% -5%, rgba(53,208,196,0.08), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 10%, rgba(255,180,84,0.06), transparent 55%),
+      var(--bg-0);
+    min-height:100vh;
+  }
+  .scanlines{position:fixed;inset:0;pointer-events:none;z-index:50;opacity:0.035;
+    background:repeating-linear-gradient(0deg, #fff 0px, #fff 1px, transparent 1px, transparent 3px);}
+
+  header{padding:36px 32px 18px;position:relative;}
+  .eyebrow{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.28em;
+    color:var(--frontier);text-transform:uppercase;margin:0 0 10px;display:flex;align-items:center;gap:10px;}
+  .eyebrow::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--frontier);
+    box-shadow:0 0 10px 2px var(--frontier);animation:pulse 1.8s infinite ease-in-out;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+
+  h1{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:clamp(34px,5vw,58px);
+    margin:0 0 6px;letter-spacing:-0.02em;line-height:0.98;
+    color:var(--text-hi);
+    text-shadow:
+      0 1px 0 #2a3550,
+      0 2px 0 #24304c,
+      0 3px 0 #202a45,
+      0 4px 0 #1c2540,
+      0 5px 0 #18203a,
+      0 10px 18px rgba(0,0,0,0.55);
+  }
+  h1 span{color:var(--frontier);}
+  .sub{color:var(--text-lo);font-size:14px;max-width:620px;line-height:1.55;margin:0;}
+
+  main{padding:0 32px 60px;max-width:1400px;margin:0 auto;}
+
+  .layout{display:grid;grid-template-columns:300px 1fr 280px;gap:20px;margin-top:26px;align-items:start;}
+  @media (max-width:1100px){.layout{grid-template-columns:1fr;}}
+
+  .panel{background:linear-gradient(180deg,var(--bg-2),var(--bg-1));border:1px solid var(--line);
+    border-radius:var(--radius);padding:18px;}
+  .panel h2{font-family:'Space Grotesk',sans-serif;font-size:12px;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--text-lo);margin:0 0 14px;display:flex;justify-content:space-between;}
+
+  label.field{display:block;font-size:11px;color:var(--text-lo);margin:14px 0 6px;letter-spacing:.04em;text-transform:uppercase;}
+  select, .btn, input[type=range]{width:100%;}
+  select{background:var(--bg-0);color:var(--text-hi);border:1px solid var(--line);border-radius:7px;
+    padding:9px 10px;font-family:'JetBrains Mono',monospace;font-size:13px;}
+  select:focus, .btn:focus{outline:2px solid var(--frontier);outline-offset:1px;}
+
+  .btn{background:var(--bg-0);border:1px solid var(--line);color:var(--text-hi);border-radius:7px;
+    padding:10px 12px;font-family:'JetBrains Mono',monospace;font-size:12.5px;cursor:pointer;
+    margin-top:8px;transition:transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+    text-align:left;letter-spacing:.02em;}
+  .btn:hover{border-color:var(--frontier);box-shadow:0 0 0 1px rgba(53,208,196,0.25), 0 6px 16px rgba(53,208,196,0.08);
+    transform:translateY(-1px);}
+  .btn:active{transform:translateY(0);}
+  .btn.primary{background:linear-gradient(180deg,#3fe0d2,#22a99d);color:#04211d;font-weight:700;border:none;}
+  .btn.primary:hover{box-shadow:0 8px 22px rgba(53,208,196,0.35);}
+  .btn.ghost{opacity:.85;}
+  .btn.danger:hover{border-color:var(--danger);box-shadow:0 0 0 1px rgba(255,107,107,0.3);}
+  .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+
+  .toggle-mode{display:flex;gap:6px;margin-top:8px;}
+  .toggle-mode button{flex:1;padding:8px 6px;font-size:11px;border-radius:6px;border:1px solid var(--line);
+    background:var(--bg-0);color:var(--text-lo);cursor:pointer;font-family:'JetBrains Mono',monospace;}
+  .toggle-mode button.active{border-color:var(--path);color:var(--path);background:rgba(255,180,84,0.08);}
+
+  .range-row{display:flex;align-items:center;gap:10px;}
+  .range-row span{font-size:11px;color:var(--text-lo);min-width:38px;text-align:right;}
+  input[type=range]{-webkit-appearance:none;height:4px;background:var(--line);border-radius:2px;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+    background:var(--frontier);cursor:pointer;box-shadow:0 0 8px rgba(53,208,196,0.6);}
+
+  .stage{display:flex;flex-direction:column;gap:14px;}
+  .stage-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+  .status-chip{font-size:11px;padding:6px 12px;border-radius:20px;border:1px solid var(--line);
+    color:var(--text-lo);letter-spacing:.05em;text-transform:uppercase;}
+  .status-chip.running{color:var(--frontier);border-color:var(--frontier-dim);}
+  .status-chip.done{color:var(--path);border-color:var(--path-dim);}
+
+  .grid-shell{perspective:1400px;padding:10px;}
+  .grid-tilt{transform:rotateX(6deg);transform-origin:center top;transition:transform .35s ease;
+    border-radius:12px;background:var(--bg-0);border:1px solid var(--line);
+    box-shadow:0 30px 60px -20px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.02);
+    padding:12px;position:relative;}
+  .grid-tilt:hover{transform:rotateX(2deg);}
+  #gridCanvas{display:block;border-radius:6px;cursor:crosshair;width:100%;height:auto;}
+
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:11px;color:var(--text-lo);margin-top:2px;}
+  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .legend i{width:10px;height:10px;border-radius:3px;display:inline-block;}
+
+  .metric-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+  .metric-card{background:var(--bg-0);border:1px solid var(--line);border-radius:8px;padding:12px;
+    transform-style:preserve-3d;transition:transform .2s ease, border-color .2s ease;}
+  .metric-card:hover{transform:translateY(-2px) rotateX(4deg);border-color:var(--frontier-dim);}
+  .metric-card .val{font-family:'Space Grotesk',sans-serif;font-size:22px;font-weight:700;color:var(--text-hi);}
+  .metric-card .lbl{font-size:10px;color:var(--text-lo);letter-spacing:.08em;text-transform:uppercase;margin-top:2px;}
+
+  .ql-chart{margin-top:14px;}
+  .ql-chart canvas{width:100%;height:80px;display:block;}
+
+  .compare-panel{margin-top:20px;}
+  .compare-panel table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:14px;}
+  .compare-panel th, .compare-panel td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;}
+  .compare-panel th{color:var(--text-lo);font-weight:500;letter-spacing:.05em;text-transform:uppercase;font-size:10.5px;}
+  .hidden{display:none !important;}
+
+  footer{padding:20px 32px 50px;color:var(--text-lo);font-size:11.5px;max-width:1400px;margin:0 auto;
+    border-top:1px solid var(--line);line-height:1.7;}
+  footer b{color:var(--text-hi);}
+
+  ::-webkit-scrollbar{width:10px;}
+  ::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px;}
+
+  @media (prefers-reduced-motion: reduce){
+    .grid-tilt, .metric-card, .btn{transition:none;}
+    .eyebrow::before{animation:none;}
+  }
+</style>
+</head>
+<body>
+<div class="scanlines"></div>
+
+<header>
+  <p class="eyebrow">Search framework · from-scratch heuristics</p>
+  <h1>WAVE<span>FRONT</span></h1>
+  <p class="sub">A heuristic pathfinding engine for agents navigating grid mazes. Run A*, Dijkstra, Greedy Best-First,
+  or a trained Q-Learning policy across generated obstacle fields — every expansion, step count, and runtime is logged.</p>
+</header>
+
+<main>
+  <div class="layout">
+
+    <!-- CONTROL DECK -->
+    <section class="panel">
+      <h2>Control Deck</h2>
+
+      <label class="field">Grid size</label>
+      <select id="gridSize">
+        <option value="21x15">21 × 15 — small</option>
+        <option value="31x21" selected>31 × 21 — standard</option>
+        <option value="41x27">41 × 27 — dense</option>
+      </select>
+
+      <label class="field">Obstacle layout</label>
+      <div class="btn-row">
+        <button class="btn" id="genRandom">Random field</button>
+        <button class="btn" id="genMaze">Maze</button>
+        <button class="btn" id="genRooms">Rooms</button>
+        <button class="btn" id="genSpiral">Spiral</button>
+      </div>
+      <div class="range-row" style="margin-top:10px;">
+        <input type="range" id="density" min="5" max="55" value="28">
+        <span id="densityVal">28%</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="clearWalls">Clear walls</button>
+        <button class="btn ghost" id="resetRun">Reset run</button>
+      </div>
+
+      <label class="field">Edit mode (click grid)</label>
+      <div class="toggle-mode" id="editMode">
+        <button data-mode="wall" class="active">Draw wall</button>
+        <button data-mode="start">Set start</button>
+        <button data-mode="goal">Set goal</button>
+      </div>
+
+      <label class="field">Algorithm</label>
+      <select id="algoSelect">
+        <option value="astar">A* Search</option>
+        <option value="dijkstra">Dijkstra's Algorithm</option>
+        <option value="greedy">Greedy Best-First</option>
+        <option value="qlearning">Q-Learning (trained agent)</option>
+        <option value="compare">Compare all four</option>
+      </select>
+
+      <div id="heuristicWrap">
+        <label class="field">Heuristic</label>
+        <select id="heuristicSelect">
+          <option value="manhattan">Manhattan distance</option>
+          <option value="euclidean">Euclidean distance</option>
+          <option value="chebyshev">Chebyshev distance</option>
+        </select>
+      </div>
+
+      <label class="field">Animation speed</label>
+      <div class="range-row">
+        <input type="range" id="speed" min="1" max="10" value="6">
+        <span id="speedVal">6</span>
+      </div>
+
+      <button class="btn primary" id="runBtn" style="margin-top:16px;">▶ Run search</button>
+      <div class="btn-row">
+        <button class="btn ghost" id="exportJson">Export log (.json)</button>
+        <button class="btn ghost" id="exportCsv">Export CSV</button>
+      </div>
+    </section>
+
+    <!-- STAGE -->
+    <section class="stage">
+      <div class="stage-top">
+        <span class="status-chip" id="statusChip">Idle — grid ready</span>
+        <div class="legend">
+          <span><i style="background:var(--wall)"></i>Wall</span>
+          <span><i style="background:var(--frontier)"></i>Expanded frontier</span>
+          <span><i style="background:var(--path)"></i>Optimal path</span>
+          <span><i style="background:#FF6B6B"></i>Start / Goal</span>
+        </div>
+      </div>
+
+      <div class="grid-shell">
+        <div class="grid-tilt">
+          <canvas id="gridCanvas"></canvas>
+        </div>
+      </div>
+
+      <section class="panel compare-panel hidden" id="comparePanel">
+        <h2>Comparison — all four candidates on this grid <span id="compareBest"></span></h2>
+        <canvas id="compareChart" width="900" height="240" style="width:100%;height:220px;"></canvas>
+        <table>
+          <thead><tr><th>Algorithm</th><th>Path length</th><th>Nodes expanded</th><th>Runtime (ms)</th><th>Efficiency</th></tr></thead>
+          <tbody id="compareBody"></tbody>
+        </table>
+      </section>
+    </section>
+
+    <!-- TELEMETRY -->
+    <aside class="panel">
+      <h2>Telemetry</h2>
+      <div class="metric-grid">
+        <div class="metric-card"><div class="val" id="mSteps">–</div><div class="lbl">Path steps</div></div>
+        <div class="metric-card"><div class="val" id="mExpanded">–</div><div class="lbl">Nodes expanded</div></div>
+        <div class="metric-card"><div class="val" id="mRuntime">–</div><div class="lbl">Runtime (ms)</div></div>
+        <div class="metric-card"><div class="val" id="mDensity">–</div><div class="lbl">Expansion density</div></div>
+      </div>
+      <div class="ql-chart hidden" id="qlChartWrap">
+        <label class="field" style="margin-top:16px;">Q-Learning training curve (steps/episode)</label>
+        <canvas id="qlChart"></canvas>
+      </div>
+    </aside>
+
+  </div>
+
+  <footer>
+    <b>Notes on the engine:</b> All four algorithms are implemented from scratch — a binary min-heap priority queue backs A*, Dijkstra
+    and Greedy Best-First; Q-Learning trains an ε-greedy tabular agent over 400 episodes (reward: −1/step, −25 on a wall bump, +100 at goal)
+    before its greedy policy is extracted as a path. Movement is 4-directional (no corner-cutting). "Nodes expanded" for Q-Learning
+    is the count of unique states visited during training, since it explores rather than maintains a frontier. Export produces a full run
+    log (grid, path, metrics) or a CSV comparison table for the four-way run.
+  </footer>
+</main>
+
+<script>
+(function(){
+  // ---------- STATE ----------
+  let ROWS=21, COLS=31, CELL=24;
+  let grid=[]; // 0 free, 1 wall
+  let start={r:1,c:1}, goal={r:19,c:29};
+  let editMode='wall';
+  let lastResult=null; // last single-run result
+  let lastCompare=null; // last compare-all results
+  let running=false;
+
+  const canvas=document.getElementById('gridCanvas');
+  const ctx=canvas.getContext('2d');
+  const statusChip=document.getElementById('statusChip');
+
+  function setCanvasSize(){
+    canvas.width=COLS*CELL;
+    canvas.height=ROWS*CELL;
+  }
+
+  function makeEmptyGrid(){
+    grid=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  }
+
+  function clampStartGoal(){
+    start.r=Math.min(start.r,ROWS-2); start.c=Math.min(start.c,COLS-2);
+    goal.r=Math.min(goal.r,ROWS-2); goal.c=Math.min(goal.c,COLS-2);
+  }
+
+  // ---------- GRID GENERATORS ----------
+  function genRandomField(density){
+    makeEmptyGrid();
+    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+      if((r===start.r&&c===start.c)||(r===goal.r&&c===goal.c))continue;
+      if(Math.random()*100<density) grid[r][c]=1;
+    }
+  }
+
+  function genMaze(){
+    makeEmptyGrid();
+    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)grid[r][c]=1;
+    function carve(r,c){
+      grid[r][c]=0;
+      const dirs=shuffle([[-2,0],[2,0],[0,-2],[0,2]]);
+      for(const [dr,dc] of dirs){
+        const nr=r+dr, nc=c+dc;
+        if(nr>0&&nr<ROWS-1&&nc>0&&nc<COLS-1&&grid[nr][nc]===1){
+          grid[r+dr/2][c+dc/2]=0;
+          carve(nr,nc);
+        }
+      }
+    }
+    carve(1,1);
+    grid[start.r][start.c]=0; grid[goal.r][goal.c]=0;
+    // ensure neighborhoods open
+    openArea(start); openArea(goal);
+  }
+
+  function genRooms(){
+    makeEmptyGrid();
+    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)grid[r][c]=1;
+    const rooms=[];
+    const roomCount=5+Math.floor(Math.random()*3);
+    for(let i=0;i<roomCount;i++){
+      const w=3+Math.floor(Math.random()*4), h=3+Math.floor(Math.random()*4);
+      const r0=1+Math.floor(Math.random()*(ROWS-h-2));
+      const c0=1+Math.floor(Math.random()*(COLS-w-2));
+      for(let r=r0;r<r0+h;r++)for(let c=c0;c<c0+w;c++) if(r<ROWS-1&&c<COLS-1) grid[r][c]=0;
+      rooms.push({r:r0+Math.floor(h/2), c:c0+Math.floor(w/2)});
+    }
+    for(let i=1;i<rooms.length;i++){
+      carveCorridor(rooms[i-1],rooms[i]);
+    }
+    grid[start.r][start.c]=0; grid[goal.r][goal.c]=0;
+    carveCorridor(start,rooms[0]); carveCorridor(goal,rooms[rooms.length-1]);
+    openArea(start); openArea(goal);
+  }
+
+  function carveCorridor(a,b){
+    let r=a.r,c=a.c;
+    while(c!==b.c){ grid[r][c]=0; c+= c<b.c?1:-1; }
+    while(r!==b.r){ grid[r][c]=0; r+= r<b.r?1:-1; }
+    grid[b.r][b.c]=0;
+  }
+
+  function genSpiral(){
+    makeEmptyGrid();
+    let top=0,bottom=ROWS-1,left=0,right=COLS-1;
+    let ring=0;
+    while(top<bottom-1 && left<right-1){
+      const gapSide=Math.floor(Math.random()*4);
+      const gapPos=1+Math.floor(Math.random()*Math.max(1,(right-left-2)));
+      for(let c=left;c<=right;c++){ grid[top][c]=1; grid[bottom][c]=1; }
+      for(let r=top;r<=bottom;r++){ grid[r][left]=1; grid[r][right]=1; }
+      // carve one gap per side per ring so a winding path exists
+      if(gapSide===0) grid[top][Math.min(right-1,left+gapPos)]=0;
+      if(gapSide===1) grid[bottom][Math.min(right-1,left+gapPos)]=0;
+      if(gapSide===2) grid[Math.min(bottom-1,top+gapPos)][left]=0;
+      if(gapSide===3) grid[Math.min(bottom-1,top+gapPos)][right]=0;
+      // always carve a consistent entry gap so rings connect
+      grid[top+1] ? grid[top+ (ring%2===0?1:0)][ (ring%2===0? left+1 : right-1) ] = 0 : null;
+      top+=2; bottom-=2; left+=2; right-=2; ring++;
+    }
+    grid[start.r][start.c]=0; grid[goal.r][goal.c]=0;
+    openArea(start); openArea(goal);
+  }
+
+  function openArea(p){
+    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+      const r=p.r+dr,c=p.c+dc;
+      if(r>=0&&r<ROWS&&c>=0&&c<COLS) grid[r][c]=0;
+    }
+  }
+
+  function shuffle(arr){
+    for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; }
+    return arr;
+  }
+
+  // ---------- HEURISTICS ----------
+  function heuristic(a,b,type){
+    const dr=Math.abs(a.r-b.r), dc=Math.abs(a.c-b.c);
+    if(type==='euclidean') return Math.sqrt(dr*dr+dc*dc);
+    if(type==='chebyshev') return Math.max(dr,dc);
+    return dr+dc; // manhattan
+  }
+
+  // ---------- MIN HEAP ----------
+  class MinHeap{
+    constructor(){this.a=[];}
+    size(){return this.a.length;}
+    push(item){this.a.push(item); this._up(this.a.length-1);}
+    pop(){
+      const top=this.a[0], last=this.a.pop();
+      if(this.a.length){ this.a[0]=last; this._down(0); }
+      return top;
+    }
+    _up(i){
+      while(i>0){
+        const p=(i-1)>>1;
+        if(this.a[p].f<=this.a[i].f) break;
+        [this.a[p],this.a[i]]=[this.a[i],this.a[p]]; i=p;
+      }
+    }
+    _down(i){
+      const n=this.a.length;
+      while(true){
+        let l=2*i+1,r=2*i+2,m=i;
+        if(l<n&&this.a[l].f<this.a[m].f) m=l;
+        if(r<n&&this.a[r].f<this.a[m].f) m=r;
+        if(m===i) break;
+        [this.a[m],this.a[i]]=[this.a[i],this.a[m]]; i=m;
+      }
+    }
+  }
+
+  const NBRS=[[-1,0],[1,0],[0,-1],[0,1]];
+  function key(r,c){return r*1000+c;}
+
+  // ---------- CORE SEARCH (A*, Dijkstra, Greedy) ----------
+  function runWeightedSearch(mode, heurType){
+    const t0=performance.now();
+    const gScore=new Map(); const cameFrom=new Map();
+    const visited=new Set(); const expandedOrder=[];
+    const heap=new MinHeap();
+    gScore.set(key(start.r,start.c),0);
+    heap.push({r:start.r,c:start.c,f: mode==='dijkstra'?0:heuristic(start,goal,heurType)});
+    let found=false;
+    while(heap.size()){
+      const cur=heap.pop();
+      const k=key(cur.r,cur.c);
+      if(visited.has(k)) continue;
+      visited.add(k); expandedOrder.push({r:cur.r,c:cur.c});
+      if(cur.r===goal.r && cur.c===goal.c){ found=true; break; }
+      const gCur=gScore.get(k);
+      for(const [dr,dc] of NBRS){
+        const nr=cur.r+dr, nc=cur.c+dc;
+        if(nr<0||nr>=ROWS||nc<0||nc>=COLS) continue;
+        if(grid[nr][nc]===1) continue;
+        const nk=key(nr,nc);
+        if(visited.has(nk)) continue;
+        const tentative=gCur+1;
+        if(!gScore.has(nk) || tentative<gScore.get(nk)){
+          gScore.set(nk,tentative);
+          cameFrom.set(nk,k);
+          let f;
+          if(mode==='dijkstra') f=tentative;
+          else if(mode==='greedy') f=heuristic({r:nr,c:nc},goal,heurType);
+          else f=tentative+heuristic({r:nr,c:nc},goal,heurType); // astar
+          heap.push({r:nr,c:nc,f});
+        }
+      }
+    }
+    const runtime=performance.now()-t0;
+    let path=[];
+    if(found){
+      let k=key(goal.r,goal.c);
+      while(k!==undefined){
+        path.push({r:Math.floor(k/1000), c:k%1000});
+        k=cameFrom.get(k);
+      }
+      path.reverse();
+    }
+    return {
+      algorithm:mode, found, path, expandedOrder,
+      nodesExpanded:expandedOrder.length,
+      pathLength: found? path.length-1 : 0,
+      runtime
+    };
+  }
+
+  // ---------- Q-LEARNING ----------
+  function runQLearning(){
+    const t0=performance.now();
+    const Q=new Map(); // key -> [4]
+    function qk(r,c){return r*1000+c;}
+    function getQ(r,c){ const k=qk(r,c); if(!Q.has(k)) Q.set(k,[0,0,0,0]); return Q.get(k); }
+    const actions=NBRS; // up,down,left,right order matches NBRS
+    const episodes=400;
+    const maxSteps=ROWS*COLS*2;
+    let epsilon=1.0;
+    const alpha=0.5, gamma=0.9;
+    const visitedStates=new Set();
+    const trainingCurve=[];
+
+    for(let ep=0; ep<episodes; ep++){
+      let r=start.r,c=start.c, steps=0;
+      while(!(r===goal.r&&c===goal.c) && steps<maxSteps){
+        visitedStates.add(qk(r,c));
+        const qvals=getQ(r,c);
+        let a;
+        if(Math.random()<epsilon) a=Math.floor(Math.random()*4);
+        else a=qvals.indexOf(Math.max(...qvals));
+        const [dr,dc]=actions[a];
+        const nr=r+dr, nc=c+dc;
+        let reward, nr2=nr, nc2=nc;
+        if(nr<0||nr>=ROWS||nc<0||nc>=COLS||grid[nr][nc]===1){
+          reward=-25; nr2=r; nc2=c; // bump, stay
+        } else if(nr===goal.r&&nc===goal.c){
+          reward=100;
+        } else {
+          reward=-1;
+        }
+        const nQ=getQ(nr2,nc2);
+        const best=Math.max(...nQ);
+        qvals[a]=qvals[a]+alpha*(reward+gamma*best-qvals[a]);
+        r=nr2; c=nc2; steps++;
+      }
+      trainingCurve.push(steps);
+      epsilon=Math.max(0.02, epsilon*0.985);
+    }
+
+    // extract greedy path
+    let r=start.r,c=start.c; const path=[{r,c}]; let steps=0; let found=false;
+    const seen=new Set();
+    while(steps<maxSteps){
+      if(r===goal.r&&c===goal.c){found=true;break;}
+      const sk=qk(r,c);
+      if(seen.has(sk)) break; // loop guard
+      seen.add(sk);
+      const qvals=getQ(r,c);
+      const a=qvals.indexOf(Math.max(...qvals));
+      const [dr,dc]=actions[a];
+      const nr=r+dr,nc=c+dc;
+      if(nr<0||nr>=ROWS||nc<0||nc>=COLS||grid[nr][nc]===1) break;
+      r=nr;c=nc; path.push({r,c}); steps++;
+    }
+    const runtime=performance.now()-t0;
+    return {
+      algorithm:'qlearning', found, path,
+      expandedOrder: Array.from(visitedStates).map(k=>({r:Math.floor(k/1000), c:k%1000})),
+      nodesExpanded: visitedStates.size,
+      pathLength: found? path.length-1 : 0,
+      runtime, trainingCurve
+    };
+  }
+
+  // ---------- DRAWING ----------
+  function cellColor(r,c){
+    if(grid[r][c]===1) return getCss('--wall');
+    return '#0E1626';
+  }
+  function getCss(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+
+  function drawGridBase(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for(let r=0;r<ROWS;r++){
+      for(let c=0;c<COLS;c++){
+        ctx.fillStyle= cellColor(r,c);
+        ctx.fillRect(c*CELL,r*CELL,CELL-1,CELL-1);
+        if(grid[r][c]===1){
+          ctx.fillStyle='rgba(255,255,255,0.03)';
+          ctx.fillRect(c*CELL,r*CELL,CELL-1,3);
+        }
+      }
+    }
+    drawMarker(start,'#FF6B6B','S');
+    drawMarker(goal,'#FF6B6B','G');
+  }
+
+  function drawMarker(p,color,label){
+    const x=p.c*CELL+CELL/2, y=p.r*CELL+CELL/2;
+    ctx.beginPath(); ctx.arc(x,y,CELL*0.36,0,Math.PI*2);
+    ctx.fillStyle=color+'22'; ctx.fill();
+    ctx.lineWidth=2; ctx.strokeStyle=color; ctx.stroke();
+    ctx.fillStyle=color; ctx.font=`bold ${Math.floor(CELL*0.42)}px 'JetBrains Mono'`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(label,x,y+1);
+  }
+
+  function drawFrontierCell(p,alpha){
+    ctx.fillStyle=`rgba(53,208,196,${alpha})`;
+    ctx.fillRect(p.c*CELL,p.r*CELL,CELL-1,CELL-1);
+  }
+  function drawPathCell(p){
+    ctx.fillStyle='rgba(255,180,84,0.85)';
+    ctx.beginPath();
+    ctx.arc(p.c*CELL+CELL/2,p.r*CELL+CELL/2,CELL*0.18,0,Math.PI*2);
+    ctx.fill();
+  }
+
+  let animHandle=null;
+  function animateResult(result, onDone){
+    drawGridBase();
+    const speed=+document.getElementById('speed').value;
+    const batch=Math.max(1, Math.floor(result.expandedOrder.length/ (speed*30) )+1);
+    let i=0;
+    function step(){
+      if(!running) return;
+      const end=Math.min(result.expandedOrder.length, i+batch);
+      for(;i<end;i++){
+        drawFrontierCell(result.expandedOrder[i], 0.55);
+      }
+      drawMarker(start,'#FF6B6B','S'); drawMarker(goal,'#FF6B6B','G');
+      if(i<result.expandedOrder.length){
+        animHandle=requestAnimationFrame(step);
+      } else {
+        // draw path
+        let j=0;
+        function pathStep(){
+          if(!running) return;
+          if(j<result.path.length){
+            drawPathCell(result.path[j]); j++;
+            animHandle=requestAnimationFrame(pathStep);
+          } else {
+            drawMarker(start,'#FF6B6B','S'); drawMarker(goal,'#FF6B6B','G');
+            onDone && onDone();
+          }
+        }
+        pathStep();
+      }
+    }
+    step();
+  }
+
+  // ---------- UI WIRING ----------
+  function updateGridSizeFromSelect(){
+    const [c,r]=document.getElementById('gridSize').value.split('x').map(Number);
+    COLS=c; ROWS=r; CELL = COLS>35? 18 : COLS>25? 22 : 26;
+    start={r:1,c:1}; goal={r:ROWS-2,c:COLS-2};
+    setCanvasSize(); makeEmptyGrid(); drawGridBase();
+  }
+
+  document.getElementById('gridSize').addEventListener('change', ()=>{
+    updateGridSizeFromSelect();
+  });
+
+  document.getElementById('density').addEventListener('input', e=>{
+    document.getElementById('densityVal').textContent = e.target.value+'%';
+  });
+  document.getElementById('speed').addEventListener('input', e=>{
+    document.getElementById('speedVal').textContent = e.target.value;
+  });
+
+  document.getElementById('genRandom').addEventListener('click', ()=>{
+    genRandomField(+document.getElementById('density').value); drawGridBase(); setStatus('Idle — random field generated');
+  });
+  document.getElementById('genMaze').addEventListener('click', ()=>{
+    genMaze(); drawGridBase(); setStatus('Idle — maze generated');
+  });
+  document.getElementById('genRooms').addEventListener('click', ()=>{
+    genRooms(); drawGridBase(); setStatus('Idle — rooms generated');
+  });
+  document.getElementById('genSpiral').addEventListener('click', ()=>{
+    genSpiral(); drawGridBase(); setStatus('Idle — spiral generated');
+  });
+  document.getElementById('clearWalls').addEventListener('click', ()=>{
+    makeEmptyGrid(); drawGridBase(); setStatus('Idle — walls cleared');
+  });
+  document.getElementById('resetRun').addEventListener('click', ()=>{
+    running=false; if(animHandle) cancelAnimationFrame(animHandle);
+    drawGridBase(); resetMetrics(); document.getElementById('comparePanel').classList.add('hidden');
+    setStatus('Idle — grid ready');
+  });
+
+  document.querySelectorAll('#editMode button').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      document.querySelectorAll('#editMode button').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active'); editMode=btn.dataset.mode;
+    });
+  });
+
+  let painting=false, paintVal=1;
+  canvas.addEventListener('mousedown', e=>{
+    const {r,c}=posFromEvent(e);
+    if(editMode==='start'){ if(grid[r][c]===0){ start={r,c}; drawGridBase(); } return; }
+    if(editMode==='goal'){ if(grid[r][c]===0){ goal={r,c}; drawGridBase(); } return; }
+    if((r===start.r&&c===start.c)||(r===goal.r&&c===goal.c)) return;
+    painting=true; paintVal = grid[r][c]===1?0:1; grid[r][c]=paintVal; drawGridBase();
+  });
+  canvas.addEventListener('mousemove', e=>{
+    if(!painting) return;
+    const {r,c}=posFromEvent(e);
+    if((r===start.r&&c===start.c)||(r===goal.r&&c===goal.c)) return;
+    grid[r][c]=paintVal; drawGridBase();
+  });
+  window.addEventListener('mouseup', ()=>painting=false);
+
+  function posFromEvent(e){
+    const rect=canvas.getBoundingClientRect();
+    const scaleX=canvas.width/rect.width, scaleY=canvas.height/rect.height;
+    const x=(e.clientX-rect.left)*scaleX, y=(e.clientY-rect.top)*scaleY;
+    return { r: Math.max(0,Math.min(ROWS-1,Math.floor(y/CELL))), c: Math.max(0,Math.min(COLS-1,Math.floor(x/CELL))) };
+  }
+
+  document.getElementById('algoSelect').addEventListener('change', e=>{
+    document.getElementById('heuristicWrap').classList.toggle('hidden', e.target.value==='dijkstra'||e.target.value==='qlearning'||e.target.value==='compare');
+    document.getElementById('qlChartWrap').classList.toggle('hidden', e.target.value!=='qlearning');
+  });
+
+  function setStatus(text, mode){
+    statusChip.textContent=text;
+    statusChip.className='status-chip'+(mode?(' '+mode):'');
+  }
+  function resetMetrics(){
+    document.getElementById('mSteps').textContent='–';
+    document.getElementById('mExpanded').textContent='–';
+    document.getElementById('mRuntime').textContent='–';
+    document.getElementById('mDensity').textContent='–';
+  }
+  function setMetrics(result){
+    document.getElementById('mSteps').textContent= result.found? result.pathLength : 'No path';
+    document.getElementById('mExpanded').textContent= result.nodesExpanded;
+    document.getElementById('mRuntime').textContent= result.runtime.toFixed(2);
+    const totalFree = ROWS*COLS;
+    document.getElementById('mDensity').textContent= ((result.nodesExpanded/totalFree)*100).toFixed(1)+'%';
+  }
+
+  function drawQlChart(curve){
+    const c=document.getElementById('qlChart');
+    c.width=c.clientWidth||520; c.height=80;
+    const g=c.getContext('2d');
+    g.clearRect(0,0,c.width,c.height);
+    const max=Math.max(...curve), n=curve.length;
+    g.strokeStyle='#35D0C4'; g.lineWidth=1.5; g.beginPath();
+    curve.forEach((v,i)=>{
+      const x=(i/n)*c.width, y=c.height - (v/max)*c.height*0.9 - 4;
+      i===0? g.moveTo(x,y) : g.lineTo(x,y);
+    });
+    g.stroke();
+    g.fillStyle='#8892A6'; g.font='10px JetBrains Mono';
+    g.fillText('episode 0', 2, c.height-2);
+    g.fillText('episode '+n, c.width-70, c.height-2);
+  }
+
+  // ---------- RUN ----------
+  document.getElementById('runBtn').addEventListener('click', ()=>{
+    if(running) return;
+    running=true;
+    document.getElementById('comparePanel').classList.add('hidden');
+    const algo=document.getElementById('algoSelect').value;
+    const heur=document.getElementById('heuristicSelect').value;
+
+    if(algo==='compare'){
+      runCompareAll();
+      return;
+    }
+
+    setStatus('Running '+labelFor(algo)+'…','running');
+    let result;
+    if(algo==='qlearning'){
+      result=runQLearning();
+      document.getElementById('qlChartWrap').classList.remove('hidden');
+      drawQlChart(result.trainingCurve);
+    } else {
+      result=runWeightedSearch(algo, heur);
+    }
+    lastResult=result;
+    animateResult(result, ()=>{
+      running=false;
+      setMetrics(result);
+      setStatus(result.found? 'Done — path found':'Done — no path exists','done');
+    });
+  });
+
+  function labelFor(a){
+    return {astar:'A* Search', dijkstra:"Dijkstra's Algorithm", greedy:'Greedy Best-First', qlearning:'Q-Learning'}[a]||a;
+  }
+
+  function runCompareAll(){
+    setStatus('Running comparison — 4 candidates…','running');
+    const heur=document.getElementById('heuristicSelect').value;
+    const results={
+      astar: runWeightedSearch('astar',heur),
+      dijkstra: runWeightedSearch('dijkstra',heur),
+      greedy: runWeightedSearch('greedy',heur),
+      qlearning: runQLearning()
+    };
+    lastCompare=results;
+    drawGridBase();
+    if(results.astar.found) results.astar.path.forEach(drawPathCell);
+    running=false;
+    setStatus('Done — comparison complete','done');
+    renderCompareTable(results);
+    drawCompareChart(results);
+    document.getElementById('comparePanel').classList.remove('hidden');
+    // best pick: fewest nodes expanded among those that found a path
+    const found=Object.values(results).filter(r=>r.found);
+    if(found.length){
+      const best=found.reduce((a,b)=> a.nodesExpanded<b.nodesExpanded? a:b);
+      document.getElementById('compareBest').textContent = '· most efficient: '+labelFor(best.algorithm);
+    }
+    setMetrics(results.astar);
+  }
+
+  function renderCompareTable(results){
+    const body=document.getElementById('compareBody');
+    body.innerHTML='';
+    Object.values(results).forEach(r=>{
+      const eff = r.nodesExpanded? ((r.pathLength||0)/r.nodesExpanded*100).toFixed(1)+'%' : '–';
+      const tr=document.createElement('tr');
+      tr.innerHTML=`<td>${labelFor(r.algorithm)}</td><td>${r.found? r.pathLength : 'no path'}</td>
+        <td>${r.nodesExpanded}</td><td>${r.runtime.toFixed(2)}</td><td>${eff}</td>`;
+      body.appendChild(tr);
+    });
+  }
+
+  function drawCompareChart(results){
+    const c=document.getElementById('compareChart');
+    c.width=c.clientWidth||900; c.height=220;
+    const g=c.getContext('2d');
+    g.clearRect(0,0,c.width,c.height);
+    const algos=Object.values(results);
+    const maxExpanded=Math.max(...algos.map(a=>a.nodesExpanded),1);
+    const barW=70, gap=40, depth=14;
+    const baseY=c.height-30;
+    algos.forEach((a,i)=>{
+      const x=40+i*(barW+gap*2);
+      const h=(a.nodesExpanded/maxExpanded)*(c.height-70);
+      const topY=baseY-h;
+      // side face (3D bevel)
+      g.fillStyle='rgba(53,208,196,0.25)';
+      g.beginPath();
+      g.moveTo(x+barW,topY); g.lineTo(x+barW+depth,topY-depth);
+      g.lineTo(x+barW+depth,baseY-depth); g.lineTo(x+barW,baseY);
+      g.closePath(); g.fill();
+      // top face
+      g.fillStyle='rgba(53,208,196,0.4)';
+      g.beginPath();
+      g.moveTo(x,topY); g.lineTo(x+barW,topY);
+      g.lineTo(x+barW+depth,topY-depth); g.lineTo(x+depth,topY-depth);
+      g.closePath(); g.fill();
+      // front face
+      const grad=g.createLinearGradient(0,topY,0,baseY);
+      grad.addColorStop(0,'#35D0C4'); grad.addColorStop(1,'#12645C');
+      g.fillStyle=grad;
+      g.fillRect(x,topY,barW,h);
+      // label
+      g.fillStyle='#E7ECF3'; g.font='11px JetBrains Mono'; g.textAlign='center';
+      g.fillText(labelFor(a.algorithm).split(' ')[0], x+barW/2, baseY+16);
+      g.fillStyle='#8892A6'; g.font='10px JetBrains Mono';
+      g.fillText(a.nodesExpanded+' nodes', x+barW/2, topY-depth-6);
+    });
+  }
+
+  // ---------- EXPORT ----------
+  function download(filename, content, mime){
+    const blob=new Blob([content],{type:mime});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download=filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  document.getElementById('exportJson').addEventListener('click', ()=>{
+    const payload = lastCompare ? {
+      type:'comparison', timestamp:new Date().toISOString(), rows:ROWS, cols:COLS, start, goal,
+      results: Object.fromEntries(Object.entries(lastCompare).map(([k,v])=>[k,{
+        found:v.found, pathLength:v.pathLength, nodesExpanded:v.nodesExpanded, runtime:v.runtime, path:v.path
+      }]))
+    } : lastResult ? {
+      type:'single-run', timestamp:new Date().toISOString(), algorithm:lastResult.algorithm,
+      rows:ROWS, cols:COLS, start, goal, found:lastResult.found,
+      pathLength:lastResult.pathLength, nodesExpanded:lastResult.nodesExpanded,
+      runtime:lastResult.runtime, path:lastResult.path
+    } : null;
+    if(!payload){ setStatus('Run a search first','running'); return; }
+    download('wavefront-run-log.json', JSON.stringify(payload,null,2), 'application/json');
+  });
+
+  document.getElementById('exportCsv').addEventListener('click', ()=>{
+    let rows=[['algorithm','found','path_length','nodes_expanded','runtime_ms']];
+    if(lastCompare){
+      Object.values(lastCompare).forEach(r=> rows.push([r.algorithm,r.found,r.pathLength,r.nodesExpanded,r.runtime.toFixed(3)]));
+    } else if(lastResult){
+      rows.push([lastResult.algorithm,lastResult.found,lastResult.pathLength,lastResult.nodesExpanded,lastResult.runtime.toFixed(3)]);
+    } else { setStatus('Run a search first','running'); return; }
+    const csv=rows.map(r=>r.join(',')).join('\n');
+    download('wavefront-metrics.csv', csv, 'text/csv');
+  });
+
+  // ---------- INIT ----------
+  updateGridSizeFromSelect();
+  genMaze(); drawGridBase();
+})();
+</script>
+</body>
+</html>
